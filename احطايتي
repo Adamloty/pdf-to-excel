@@ -1,0 +1,683 @@
+import customtkinter as ctk
+from tkinter import filedialog, messagebox
+import pandas as pd
+import os
+import threading
+import google.generativeai as genai
+from io import StringIO
+import time
+
+# --- إعدادات الواجهة ---
+ctk.set_appearance_mode("dark")
+ctk.set_default_color_theme("blue")
+
+# --- إعداد API KEY ---
+API_KEY = "AIzaSyBid--tRDcrjiQHJXRXcWh9xdY5F2GlfbU"
+genai.configure(api_key=API_KEY)
+
+class PDFtoExcelConverter(ctk.CTk):
+    def __init__(self):
+        super().__init__()
+
+        self.title("PDF to Excel Converter Pro - Solver Bro")
+        self.geometry("950x750")
+
+        self.pdf_path = ""
+        self.save_path = ""
+        self.total_pages = 0
+        self.language = "ar"  # default Arabic
+        
+        # --- Translations ---
+        self.translations = {
+            "ar": {
+                "title": "محول PDF إلى Excel - احترافي",
+                "converter_tab": "المحول",
+                "guide_tab": "دليل الاستخدام",
+                "info": "قم برفع ملف PDF وسيتم استخراج جميع الجداول كما هي بالضبط",
+                "api_status": "✓ API نشط وجاهز",
+                "step1": "1️⃣ اختر ملف الـ PDF",
+                "step2": "2️⃣ اختر مكان حفظ ملف الإكسيل",
+                "step3": "🚀 ابدأ التحويل الآن",
+                "waiting": "⏳ في انتظار الملف...",
+                "log_title": "📋 سجل العمليات:\n",
+                "selected": "✓ تم اختيار: ",
+                "pages": "عدد الصفحات: ",
+                "page_range": "⚙️ اختر الصفحات المراد تحويلها:",
+                "all_pages": "📄 كل الصفحات",
+                "custom_range": "🎯 نطاق مخصص (مثال: 1-5 أو 1,3,7-10)",
+                "enter_range": "أدخل أرقام الصفحات (مثال: 1-3,5,8-10)",
+                "success": "✅ تم بنجاح!",
+                "success_msg": "تم تحويل PDF إلى Excel بنجاح!\nالملف جاهز للاستخدام.",
+                "error": "❌ خطأ",
+                "language": "English",
+                "version": "الإصدار 2.0 - Professional",
+                "guide_title": "📘 دليل الاستخدام السريع",
+                "guide_content": """
+🎯 كيفية استخدام البرنامج:
+
+1️⃣ الخطوة الأولى - اختيار الملف:
+   • اضغط على زر "اختر ملف الـ PDF"
+   • اختر الملف المطلوب تحويله
+   • سيظهر لك عدد الصفحات تلقائياً
+
+2️⃣ الخطوة الثانية - تحديد الصفحات:
+   
+   📌 الخيارات المتاحة:
+   
+   • كل الصفحات: لتحويل الملف بالكامل
+   
+   • نطاق مخصص: لتحديد صفحات معينة
+     ✓ مثال 1: اكتب "1-5" لتحويل من صفحة 1 إلى 5
+     ✓ مثال 2: اكتب "1,3,5" لتحويل الصفحات 1 و 3 و 5 فقط
+     ✓ مثال 3: اكتب "1-3,7,10-12" لتحويل صفحات 1-3 و 7 و 10-12
+
+3️⃣ الخطوة الثالثة - الحفظ:
+   • اضغط "اختر مكان حفظ ملف الإكسيل"
+   • اختر المكان والاسم المطلوب
+
+4️⃣ الخطوة الرابعة - التحويل:
+   • اضغط "ابدأ التحويل الآن"
+   • انتظر حتى ينتهي البرنامج
+   • سيظهر رسالة "تم بنجاح" عند الانتهاء
+
+⚠️ ملاحظات هامة:
+   • البرنامج يستخرج الجداول كما هي تماماً
+   • لا يتم تعديل أو إضافة أي أعمدة
+   • يدعم اللغة العربية بشكل كامل
+   • الأعمدة الفارغة تبقى كما هي
+
+🔧 المشاكل الشائعة وحلولها:
+   • إذا ظهرت رسالة خطأ: تأكد من أن الملف PDF غير تالف
+   • إذا كانت النتيجة غير صحيحة: جرب تحديد صفحات معينة
+   • إذا توقف البرنامج: أغلقه وأعد تشغيله
+
+📞 للدعم الفني:
+   تواصل مع Solver Bro عبر القنوات المتاحة
+
+                """,
+                "guide_examples": "💡 أمثلة عملية:",
+                "example1": "مثال 1: تحويل صفحات 1 إلى 10\nاكتب في خانة النطاق: 1-10",
+                "example2": "مثال 2: تحويل صفحات متفرقة 2، 5، 8\nاكتب في خانة النطاق: 2,5,8",
+                "example3": "مثال 3: تحويل مجموعات مختلطة\nاكتب في خانة النطاق: 1-3,7,10-15,20"
+            },
+            "en": {
+                "title": "PDF to Excel Converter - Professional",
+                "converter_tab": "Converter",
+                "guide_tab": "User Guide",
+                "info": "Upload a PDF file and all tables will be extracted exactly as they appear",
+                "api_status": "✓ API Active and Ready",
+                "step1": "1️⃣ Select PDF File",
+                "step2": "2️⃣ Choose Excel Save Location",
+                "step3": "🚀 Start Conversion Now",
+                "waiting": "⏳ Waiting for file...",
+                "log_title": "📋 Operation Log:\n",
+                "selected": "✓ Selected: ",
+                "pages": "Pages: ",
+                "page_range": "⚙️ Select Pages to Convert:",
+                "all_pages": "📄 All Pages",
+                "custom_range": "🎯 Custom Range (e.g., 1-5 or 1,3,7-10)",
+                "enter_range": "Enter page numbers (e.g., 1-3,5,8-10)",
+                "success": "✅ Success!",
+                "success_msg": "PDF converted to Excel successfully!\nFile is ready to use.",
+                "error": "❌ Error",
+                "language": "عربي",
+                "version": "Version 2.0 - Professional",
+                "guide_title": "📘 Quick User Guide",
+                "guide_content": """
+🎯 How to Use the Program:
+
+1️⃣ First Step - Select File:
+   • Click "Select PDF File" button
+   • Choose the file you want to convert
+   • Number of pages will be displayed automatically
+
+2️⃣ Second Step - Select Pages:
+   
+   📌 Available Options:
+   
+   • All Pages: To convert the entire file
+   
+   • Custom Range: To select specific pages
+     ✓ Example 1: Type "1-5" to convert pages 1 to 5
+     ✓ Example 2: Type "1,3,5" to convert pages 1, 3, and 5 only
+     ✓ Example 3: Type "1-3,7,10-12" to convert pages 1-3, 7, and 10-12
+
+3️⃣ Third Step - Save:
+   • Click "Choose Excel Save Location"
+   • Select the location and desired name
+
+4️⃣ Fourth Step - Convert:
+   • Click "Start Conversion Now"
+   • Wait for the program to finish
+   • "Success" message will appear when done
+
+⚠️ Important Notes:
+   • Program extracts tables exactly as they are
+   • No columns are modified or added
+   • Fully supports Arabic language
+   • Empty columns remain as is
+
+🔧 Common Issues and Solutions:
+   • If error appears: Make sure PDF file is not corrupted
+   • If result is incorrect: Try selecting specific pages
+   • If program freezes: Close and restart
+
+📞 Technical Support:
+   Contact Solver Bro through available channels
+
+                """,
+                "guide_examples": "💡 Practical Examples:",
+                "example1": "Example 1: Convert pages 1 to 10\nType in range field: 1-10",
+                "example2": "Example 2: Convert separate pages 2, 5, 8\nType in range field: 2,5,8",
+                "example3": "Example 3: Convert mixed groups\nType in range field: 1-3,7,10-15,20"
+            }
+        }
+        
+        self.build_ui()
+
+    def get_text(self, key):
+        return self.translations[self.language][key]
+
+    def toggle_language(self):
+        self.language = "en" if self.language == "ar" else "ar"
+        self.update_ui_language()
+
+    def update_ui_language(self):
+        self.title(self.get_text("title"))
+        self.btn_language.configure(text=self.get_text("language"))
+        
+        # Update tab names
+        self.tabview.set(self.get_text("converter_tab"))
+        self.tabview.tab(self.get_text("converter_tab") if self.language == "ar" else "Converter")
+        
+        # Update converter tab
+        self.label.configure(text=self.get_text("title"))
+        self.info_label.configure(text=self.get_text("info"))
+        self.key_status.configure(text=self.get_text("api_status"))
+        self.version_label.configure(text=self.get_text("version"))
+        self.btn_select_pdf.configure(text=self.get_text("step1"))
+        self.btn_save_path.configure(text=self.get_text("step2"))
+        self.btn_start.configure(text=self.get_text("step3"))
+        self.status.configure(text=self.get_text("waiting"))
+        
+        if hasattr(self, 'page_options_frame'):
+            self.page_label.configure(text=self.get_text("page_range"))
+            self.radio_all.configure(text=self.get_text("all_pages"))
+            self.radio_custom.configure(text=self.get_text("custom_range"))
+            self.custom_entry.configure(placeholder_text=self.get_text("enter_range"))
+        
+        # Update guide tab
+        self.guide_title.configure(text=self.get_text("guide_title"))
+        self.guide_text.delete("0.0", "end")
+        self.guide_text.insert("0.0", self.get_text("guide_content"))
+
+    def build_ui(self):
+        # Language Toggle Button
+        self.btn_language = ctk.CTkButton(
+            self, 
+            text=self.get_text("language"),
+            command=self.toggle_language,
+            width=100,
+            height=35,
+            font=("Arial", 13, "bold"),
+            fg_color="#1f538d",
+            hover_color="#14375e"
+        )
+        self.btn_language.pack(pady=10, anchor="ne", padx=20)
+
+        # Create Tabview
+        self.tabview = ctk.CTkTabview(self, width=850)
+        self.tabview.pack(pady=10, padx=20, fill="both", expand=True)
+
+        # Add tabs
+        self.tab_converter = self.tabview.add(self.get_text("converter_tab"))
+        self.tab_guide = self.tabview.add(self.get_text("guide_tab"))
+
+        # ==================== CONVERTER TAB ====================
+        self.build_converter_tab()
+        
+        # ==================== GUIDE TAB ====================
+        self.build_guide_tab()
+
+    def build_converter_tab(self):
+        # Title
+        self.label = ctk.CTkLabel(
+            self.tab_converter, 
+            text=self.get_text("title"),
+            font=("Arial", 24, "bold"),
+            text_color="#00d4ff"
+        )
+        self.label.pack(pady=10)
+
+        # Version
+        self.version_label = ctk.CTkLabel(
+            self.tab_converter,
+            text=self.get_text("version"),
+            font=("Arial", 10),
+            text_color="#808080"
+        )
+        self.version_label.pack()
+
+        # Info
+        self.info_label = ctk.CTkLabel(
+            self.tab_converter, 
+            text=self.get_text("info"),
+            font=("Arial", 13),
+            text_color="#00FF00"
+        )
+        self.info_label.pack(pady=5)
+
+        # API Status
+        self.key_status = ctk.CTkLabel(
+            self.tab_converter, 
+            text=self.get_text("api_status"),
+            font=("Courier", 12, "bold"),
+            text_color="#00ff00"
+        )
+        self.key_status.pack(pady=5)
+
+        # Separator
+        separator1 = ctk.CTkFrame(self.tab_converter, height=2, fg_color="#333333")
+        separator1.pack(pady=10, padx=50, fill="x")
+
+        # Step 1: Select PDF
+        self.btn_select_pdf = ctk.CTkButton(
+            self.tab_converter, 
+            text=self.get_text("step1"),
+            command=self.select_pdf,
+            height=50,
+            font=("Arial", 15, "bold"),
+            fg_color="#1f538d",
+            hover_color="#14375e"
+        )
+        self.btn_select_pdf.pack(pady=15, padx=50, fill="x")
+
+        # Step 2: Save Path
+        self.btn_save_path = ctk.CTkButton(
+            self.tab_converter, 
+            text=self.get_text("step2"),
+            command=self.select_save_path,
+            state="disabled",
+            height=50,
+            font=("Arial", 15, "bold"),
+            fg_color="#1f538d",
+            hover_color="#14375e"
+        )
+        self.btn_save_path.pack(pady=10, padx=50, fill="x")
+
+        # Step 3: Start
+        self.btn_start = ctk.CTkButton(
+            self.tab_converter, 
+            text=self.get_text("step3"),
+            command=self.start_conversion_thread,
+            state="disabled",
+            fg_color="#00a000",
+            hover_color="#007000",
+            height=55,
+            font=("Arial", 17, "bold")
+        )
+        self.btn_start.pack(pady=15, padx=50, fill="x")
+
+        # Separator
+        separator2 = ctk.CTkFrame(self.tab_converter, height=2, fg_color="#333333")
+        separator2.pack(pady=10, padx=50, fill="x")
+
+        # Status
+        self.status = ctk.CTkLabel(
+            self.tab_converter, 
+            text=self.get_text("waiting"),
+            font=("Arial", 13, "bold"),
+            text_color="#ffaa00"
+        )
+        self.status.pack(pady=5)
+
+        # Progress Bar
+        self.progress_bar = ctk.CTkProgressBar(self.tab_converter, mode="indeterminate")
+        self.progress_bar.pack(pady=10, padx=50, fill="x")
+
+        # Log Textbox
+        self.textbox = ctk.CTkTextbox(self.tab_converter, height=100, font=("Courier", 11))
+        self.textbox.pack(pady=10, padx=30, fill="x")
+        self.textbox.insert("0.0", self.get_text("log_title"))
+
+    def build_guide_tab(self):
+        # Guide Title
+        self.guide_title = ctk.CTkLabel(
+            self.tab_guide,
+            text=self.get_text("guide_title"),
+            font=("Arial", 22, "bold"),
+            text_color="#00d4ff"
+        )
+        self.guide_title.pack(pady=15)
+
+        # Guide Content
+        self.guide_text = ctk.CTkTextbox(
+            self.tab_guide,
+            font=("Arial", 13),
+            wrap="word"
+        )
+        self.guide_text.pack(pady=10, padx=20, fill="both", expand=True)
+        self.guide_text.insert("0.0", self.get_text("guide_content"))
+        
+        # Examples Frame
+        examples_frame = ctk.CTkFrame(self.tab_guide)
+        examples_frame.pack(pady=10, padx=20, fill="x")
+        
+        examples_title = ctk.CTkLabel(
+            examples_frame,
+            text=self.get_text("guide_examples"),
+            font=("Arial", 16, "bold"),
+            text_color="#ffaa00"
+        )
+        examples_title.pack(pady=10)
+        
+        example1 = ctk.CTkLabel(
+            examples_frame,
+            text=self.get_text("example1"),
+            font=("Arial", 12),
+            justify="left"
+        )
+        example1.pack(pady=5, padx=20, anchor="w")
+        
+        example2 = ctk.CTkLabel(
+            examples_frame,
+            text=self.get_text("example2"),
+            font=("Arial", 12),
+            justify="left"
+        )
+        example2.pack(pady=5, padx=20, anchor="w")
+        
+        example3 = ctk.CTkLabel(
+            examples_frame,
+            text=self.get_text("example3"),
+            font=("Arial", 12),
+            justify="left"
+        )
+        example3.pack(pady=5, padx=20, anchor="w")
+
+    def log(self, message):
+        self.textbox.insert("end", f"> {message}\n")
+        self.textbox.see("end")
+        self.status.configure(text=message)
+
+    def select_pdf(self):
+        file_path = filedialog.askopenfilename(filetypes=[("PDF Files", "*.pdf")])
+        if file_path:
+            self.pdf_path = file_path
+            filename = os.path.basename(file_path)
+            
+            # Get page count
+            try:
+                import PyPDF2
+                with open(file_path, 'rb') as f:
+                    pdf_reader = PyPDF2.PdfReader(f)
+                    self.total_pages = len(pdf_reader.pages)
+            except:
+                self.total_pages = 0
+            
+            self.btn_select_pdf.configure(
+                text=f"{self.get_text('selected')}{filename}\n{self.get_text('pages')}{self.total_pages}",
+                fg_color="#00a000",
+                hover_color="#007000"
+            )
+            self.btn_save_path.configure(state="normal")
+            self.show_page_options()
+            self.log(f"{'تم اختيار الملف بنجاح' if self.language == 'ar' else 'File selected successfully'}: {filename} ({self.total_pages} {'صفحة' if self.language == 'ar' else 'pages'})")
+
+    def show_page_options(self):
+        # Remove old frame if exists
+        if hasattr(self, 'page_options_frame'):
+            self.page_options_frame.destroy()
+
+        # Create new frame
+        self.page_options_frame = ctk.CTkFrame(self.tab_converter, fg_color="#1a1a1a", border_width=2, border_color="#333333")
+        self.page_options_frame.pack(pady=15, padx=50, fill="x")
+
+        self.page_label = ctk.CTkLabel(
+            self.page_options_frame,
+            text=self.get_text("page_range"),
+            font=("Arial", 15, "bold"),
+            text_color="#00d4ff"
+        )
+        self.page_label.pack(pady=10)
+
+        self.page_option = ctk.StringVar(value="all")
+
+        self.radio_all = ctk.CTkRadioButton(
+            self.page_options_frame,
+            text=self.get_text("all_pages"),
+            variable=self.page_option,
+            value="all",
+            font=("Arial", 13, "bold")
+        )
+        self.radio_all.pack(pady=5, padx=20, anchor="w")
+
+        self.radio_custom = ctk.CTkRadioButton(
+            self.page_options_frame,
+            text=self.get_text("custom_range"),
+            variable=self.page_option,
+            value="custom",
+            font=("Arial", 13, "bold")
+        )
+        self.radio_custom.pack(pady=5, padx=20, anchor="w")
+
+        self.custom_entry = ctk.CTkEntry(
+            self.page_options_frame,
+            placeholder_text=self.get_text("enter_range"),
+            font=("Arial", 13),
+            height=40
+        )
+        self.custom_entry.pack(pady=10, padx=20, fill="x")
+
+    def select_save_path(self):
+        file_path = filedialog.asksaveasfilename(
+            defaultextension=".xlsx",
+            filetypes=[("Excel Files", "*.xlsx")]
+        )
+        if file_path:
+            self.save_path = file_path
+            self.btn_start.configure(state="normal")
+            self.btn_save_path.configure(
+                fg_color="#00a000",
+                hover_color="#007000"
+            )
+            self.log(f"{'تم تحديد مكان الحفظ' if self.language == 'ar' else 'Save location selected'}: {os.path.basename(file_path)}")
+
+    def start_conversion_thread(self):
+        thread = threading.Thread(target=self.process_pdf)
+        thread.start()
+
+    def parse_page_range(self, range_str, total_pages):
+        """تحليل نطاق الصفحات مثل '1-3' أو '1,3,5' أو '1-3,7,10-12'"""
+        pages = []
+        try:
+            range_str = range_str.strip().replace(" ", "")
+            parts = range_str.split(',')
+            
+            for part in parts:
+                if '-' in part:
+                    start, end = part.split('-')
+                    start = int(start.strip())
+                    end = int(end.strip())
+                    pages.extend(range(start, end + 1))
+                else:
+                    pages.append(int(part.strip()))
+            
+            # Filter valid pages
+            pages = [p for p in pages if 1 <= p <= total_pages]
+            pages = sorted(list(set(pages)))
+            
+            if not pages:
+                return list(range(1, total_pages + 1))
+            
+            return pages
+        except:
+            return list(range(1, total_pages + 1))
+
+    def process_pdf(self):
+        try:
+            self.btn_start.configure(state="disabled")
+            self.progress_bar.start()
+            
+            # Get model
+            self.log("🔄 " + ("جاري الاتصال بـ Gemini..." if self.language == "ar" else "Connecting to Gemini..."))
+            model = genai.GenerativeModel('gemini-3-pro-preview')
+
+            # Upload PDF
+            self.log("📤 " + ("جاري رفع الملف..." if self.language == "ar" else "Uploading file..."))
+            uploaded_file = genai.upload_file(self.pdf_path, mime_type="application/pdf")
+
+            # Wait for processing
+            self.log("⚙️ " + ("جاري معالجة الملف..." if self.language == "ar" else "Processing file..."))
+            while uploaded_file.state.name == "PROCESSING":
+                time.sleep(2)
+                uploaded_file = genai.get_file(uploaded_file.name)
+            
+            if uploaded_file.state.name == "FAILED":
+                raise Exception("فشلت معالجة الملف" if self.language == "ar" else "File processing failed")
+
+            # Get page option
+            option = self.page_option.get()
+            pages_to_extract = None
+            page_instruction = ""
+            
+            if option == "custom":
+                custom_range = self.custom_entry.get()
+                if custom_range.strip():
+                    pages_to_extract = self.parse_page_range(custom_range, self.total_pages)
+                    page_instruction = f"\n\n🎯 CRITICAL: Extract ONLY these pages: {pages_to_extract}\nIgnore all other pages completely."
+                    self.log(f"📄 " + ("استخراج الصفحات" if self.language == "ar" else "Extracting pages") + f": {pages_to_extract}")
+                else:
+                    self.log("⚠️ " + ("لم يتم تحديد صفحات، سيتم تحويل كل الصفحات" if self.language == "ar" else "No pages specified, converting all pages"))
+
+            self.log("🔍 " + ("جاري استخراج الجداول بدقة..." if self.language == "ar" else "Extracting tables precisely..."))
+
+            # Create ULTRA STRICT prompt
+            prompt = f"""You are a PRECISE PDF table extractor. Follow these rules EXACTLY:
+
+🚨 CRITICAL RULES - NO EXCEPTIONS:
+
+1. Extract tables EXACTLY as they appear in the PDF
+2. DO NOT add ANY new columns
+3. DO NOT add ANY new headers
+4. DO NOT translate or modify ANY text
+5. DO NOT improve or beautify the data
+6. DO NOT add categories, sections, or classifications
+7. Keep ALL column names in their ORIGINAL language and format
+8. Keep ALL empty columns exactly as they are
+9. If a header cell is empty, leave it empty in CSV
+10. If a data cell is empty, leave it empty in CSV
+11. Extract EVERY row, even if it looks incomplete
+12. Fix reversed Arabic text only (e.g., 'ىصرم' → 'مصري')
+13. Preserve ALL original spacing and formatting{page_instruction}
+
+📋 OUTPUT REQUIREMENTS:
+
+- Pure CSV format ONLY
+- First row = EXACT original headers (even if empty or unnamed)
+- All rows = EXACT original data (preserve empty cells)
+- No explanations, no markdown, no extra text
+- Just raw CSV data starting with headers
+
+❌ FORBIDDEN:
+- Adding "Category", "Section", "Type" columns
+- Creating new column names
+- Filling empty headers with generated names
+- Removing or hiding empty columns
+- Translating content
+- Adding row numbers or IDs
+
+✅ CORRECT APPROACH:
+If PDF has: | | Price | |
+Output CSV: ,,Price,
+
+Start extraction now. Output ONLY the CSV data."""
+
+            # Send request
+            self.log("🤖 " + ("إرسال الطلب للذكاء الاصطناعي..." if self.language == "ar" else "Sending request to AI..."))
+            response = model.generate_content([prompt, uploaded_file])
+            ai_text = response.text
+
+            # Extract CSV
+            self.log("📊 " + ("استخراج البيانات..." if self.language == "ar" else "Extracting data..."))
+            
+            if "```csv" in ai_text:
+                csv_data = ai_text.split("```csv")[1].split("```")[0].strip()
+            elif "```" in ai_text:
+                csv_data = ai_text.split("```")[1].strip()
+            else:
+                csv_data = ai_text.strip()
+            
+            # Remove any leading/trailing text
+            lines = csv_data.split('\n')
+            # Find first line that looks like CSV (has commas or data)
+            start_idx = 0
+            for i, line in enumerate(lines):
+                if ',' in line or line.strip():
+                    start_idx = i
+                    break
+            csv_data = '\n'.join(lines[start_idx:])
+            
+            if not csv_data or len(csv_data) < 10:
+                raise Exception("لم يتم استخراج بيانات كافية" if self.language == "ar" else "Insufficient data extracted")
+
+            self.log("💾 " + ("جاري حفظ الملف..." if self.language == "ar" else "Saving file..."))
+            
+            # Read CSV - be very lenient
+            try:
+                df = pd.read_csv(
+                    StringIO(csv_data), 
+                    on_bad_lines='skip',
+                    encoding='utf-8',
+                    keep_default_na=False  # Don't convert empty strings to NaN
+                )
+            except Exception as e:
+                # If CSV parsing fails, try with different encoding
+                df = pd.read_csv(
+                    StringIO(csv_data), 
+                    on_bad_lines='skip',
+                    encoding='latin1',
+                    keep_default_na=False
+                )
+            
+            # Save to Excel
+            df.to_excel(self.save_path, index=False, engine='openpyxl')
+            
+            self.progress_bar.stop()
+            self.progress_bar.set(1)
+            
+            success_msg = f"✅ {'تم الانتهاء بنجاح!' if self.language == 'ar' else 'Completed successfully!'}\n"
+            success_msg += f"📊 {'عدد الأعمدة' if self.language == 'ar' else 'Columns'}: {len(df.columns)}\n"
+            success_msg += f"📝 {'عدد الصفوف' if self.language == 'ar' else 'Rows'}: {len(df)}"
+            
+            self.log(success_msg)
+            
+            messagebox.showinfo(
+                self.get_text("success"),
+                self.get_text("success_msg") + f"\n\n{len(df.columns)} " + 
+                ("عمود × " if self.language == "ar" else "columns × ") + 
+                f"{len(df)} " + ("صف" if self.language == "ar" else "rows")
+            )
+            
+            self.btn_start.configure(state="normal")
+            
+            # Cleanup
+            try:
+                genai.delete_file(uploaded_file.name)
+                self.log("🗑️ " + ("تم تنظيف الملفات المؤقتة" if self.language == "ar" else "Temporary files cleaned"))
+            except:
+                pass
+
+        except Exception as e:
+            self.progress_bar.stop()
+            error_msg = f"❌ {'خطأ' if self.language == 'ar' else 'Error'}: {str(e)}"
+            self.log(error_msg)
+            messagebox.showerror(
+                self.get_text("error"), 
+                error_msg + "\n\n" + ("حاول مرة أخرى أو اختر صفحات محددة" if self.language == "ar" else "Try again or select specific pages")
+            )
+            self.btn_start.configure(state="normal")
+
+if __name__ == "__main__":
+    app = PDFtoExcelConverter()
+    app.mainloop()
