@@ -1,11 +1,29 @@
-# البيئة الافتراضية
+# Virtual environments
 venv/
 env/
+.venv/
 
-# ملفات التحويل والتطبيقات المستخرجة
+# Build outputs
 build/
 dist/
 *.spec
 
-# ملفات الإكسيل الناتجة من الاستخدام
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Excel output files
 *.xlsx
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Misc
+*.log
